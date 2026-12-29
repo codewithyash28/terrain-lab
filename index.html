@@ -1,0 +1,316 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1"
+  /><title>Terrain Lab · Route search</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      background: #f6f4ec;
+      color: #173d37;
+      max-width: 1200px;
+      margin: auto;
+      padding: 3vw;
+      font: 16px system-ui;
+    }
+    nav,
+    header,
+    section,
+    footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+    nav {
+      font-weight: 800;
+      border-bottom: 1px solid #b7c6bd;
+      padding-bottom: 18px;
+    }
+    small {
+      font: 12px monospace;
+      letter-spacing: 1.4px;
+    }
+    h1 {
+      font: normal clamp(40px, 6vw, 76px)/1 Georgia;
+      letter-spacing: -0.055em;
+      margin: 32px 0 10px;
+    }
+    p {
+      margin: 12px 0 22px;
+    }
+    button {
+      font: 600 14px system-ui;
+      background: transparent;
+      border: 1px solid #b6c3b9;
+      padding: 10px 16px;
+      border-radius: 30px;
+      color: inherit;
+      cursor: pointer;
+    }
+    button:hover {
+      border-color: #174036;
+    }
+    button[aria-pressed="true"],
+    #play {
+      background: #174036;
+      color: white;
+    }
+    section {
+      justify-content: flex-start;
+      margin-bottom: 18px;
+    }
+    main {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 18px;
+    }
+    article {
+      background: white;
+      border: 1px solid #dedfd6;
+      border-radius: 16px;
+      padding: 16px;
+      min-width: 0;
+    }
+    b {
+      font-size: 21px;
+    }
+    canvas {
+      width: 100%;
+      touch-action: none;
+      cursor: crosshair;
+      display: block;
+      margin: 16px 0;
+      border-radius: 6px;
+    }
+    footer {
+      font: 14px monospace;
+    }
+    input {
+      width: 100%;
+      accent-color: #174036;
+      margin: 18px 0;
+    }
+    #verdict {
+      background: #e1ead9;
+      padding: 16px;
+      border-radius: 10px;
+    }
+    @media (max-width: 730px) {
+      main {
+        grid-template-columns: 1fr;
+      }
+      button {
+        padding: 9px 11px;
+      }
+      article {
+        padding: 10px;
+      }
+    }
+  </style>
+  <nav>◢ &nbsp; Terrain Lab <small>01 / PATHFINDING</small></nav>
+  <header>
+    <div>
+      <h1>Two ways across.</h1>
+      <p>
+        Draw on either map. Compare the cost of the route and the work it took
+        to find it.
+      </p>
+    </div>
+    <button id="reset">Reset valley</button>
+  </header>
+  <section id="brush">
+    <button data-brush="0" aria-pressed="true">Wall</button
+    ><button data-brush="5">Mud ×5</button
+    ><button data-brush="1">Grass ×1</button
+    ><button data-brush="S">Start</button><button data-brush="G">Goal</button
+    ><button id="clear">Clear map</button>
+  </section>
+  <main>
+    <article>
+      <header><b>A*</b><small>MANHATTAN</small></header>
+      <canvas
+        width="900"
+        height="570"
+        aria-label="A star editable map"
+      ></canvas>
+      <footer></footer>
+    </article>
+    <article>
+      <header><b>Dijkstra</b><small>UNIFORM COST</small></header>
+      <canvas
+        width="900"
+        height="570"
+        aria-label="Dijkstra editable map"
+      ></canvas>
+      <footer></footer>
+    </article>
+  </main>
+  <input type="range" min="1" value="1" id="step" aria-label="Search step" />
+  <header>
+    <button id="play">Replay search</button><span id="status"></span
+    ><small>TEAL / VISITED · ORANGE / ROUTE</small>
+  </header>
+  <p id="verdict" aria-live="polite"></p>
+  <script src="search.js"></script>
+  <script>
+    const $ = (id) => document.getElementById(id),
+      maps = [...document.querySelectorAll("canvas")],
+      step = $("step");
+    let grid,
+      start,
+      goal,
+      plans,
+      brush = "0",
+      timer;
+    function reset(blank = false) {
+      start = 392;
+      goal = 147;
+      grid = Array.from({ length: 570 }, (_, i) => {
+        const x = i % 30,
+          y = Math.floor(i / 30);
+        if (blank || i === start || i === goal) return 1;
+        if (
+          (x === 9 && y > 4 && y !== 12) ||
+          (x === 20 && y < 15 && y !== 8) ||
+          (y === 5 && x > 10 && x < 16)
+        )
+          return 0;
+        return Math.abs(y - 9 - 4 * Math.sin(x / 4)) < 1.7 ? 5 : 1;
+      });
+      solve();
+    }
+    function stop() {
+      clearInterval(timer);
+      timer = null;
+      $("play").textContent = "Replay search";
+    }
+    function solve() {
+      stop();
+      plans = [true, false].map((mode) => search(grid, 30, start, goal, mode));
+      step.max = Math.max(...plans.map((r) => r.visited.length));
+      step.value = step.max;
+      const [a, b] = plans;
+      $("verdict").textContent = a.route.length
+        ? "Final cost " +
+          a.cost +
+          " on both maps. A* explored " +
+          a.visited.length +
+          " cells and Dijkstra explored " +
+          b.visited.length +
+          ". Moving onto mud costs five steps."
+        : "The goal is isolated. Paint grass over a wall to connect the regions.";
+      paint();
+    }
+    function paint() {
+      const n = +step.value;
+      $("status").textContent = "Step " + n + " / " + step.max;
+      maps.forEach((c, j) => {
+        const ctx = c.getContext("2d"),
+          r = plans[j],
+          seen = new Set(r.visited.slice(0, n)),
+          done = n >= r.visited.length;
+        const xy = (i) => [(i % 30) * 30 + 15, Math.floor(i / 30) * 30 + 15];
+        ctx.fillStyle = "#faf9f2";
+        ctx.fillRect(0, 0, 900, 570);
+        grid.forEach((v, i) => {
+          const [x, y] = xy(i);
+          ctx.fillStyle =
+            v === 0
+              ? "#233f37"
+              : v === 5
+                ? seen.has(i)
+                  ? "#b79653"
+                  : "#efd69b"
+                : seen.has(i)
+                  ? "#83c9bc"
+                  : "#e0e9d9";
+          ctx.fillRect(x - 14, y - 14, 28, 28);
+        });
+        if (done && r.route.length) {
+          ctx.strokeStyle = "#f35b28";
+          ctx.lineWidth = 10;
+          ctx.lineJoin = "round";
+          ctx.beginPath();
+          r.route.forEach((i) => ctx.lineTo(...xy(i)));
+          ctx.stroke();
+        }
+        for (const i of [start, goal]) {
+          const [x, y] = xy(i);
+          ctx.fillStyle = "#153b34";
+          ctx.beginPath();
+          ctx.arc(x, y, 21, 0, 7);
+          ctx.fill();
+          ctx.fillStyle = "white";
+          ctx.font = "bold 23px Arial";
+          ctx.textAlign = "center";
+          ctx.fillText(i === start ? "S" : "G", x, y + 8);
+        }
+        c.nextElementSibling.textContent =
+          seen.size +
+          " explored · " +
+          (done
+            ? r.route.length
+              ? "cost " + r.cost
+              : "no route"
+            : "searching");
+      });
+    }
+    function draw(e) {
+      const r = e.currentTarget.getBoundingClientRect(),
+        x = Math.floor((30 * (e.clientX - r.left)) / r.width),
+        y = Math.floor((19 * (e.clientY - r.top)) / r.height);
+      if (x < 0 || y < 0 || x >= 30 || y >= 19) return;
+      const i = y * 30 + x;
+      if (i === start || i === goal) return;
+      if (brush === "S" || brush === "G") {
+        if (brush === "S") start = i;
+        else goal = i;
+        grid[i] = 1;
+      } else {
+        if (grid[i] === +brush) return;
+        grid[i] = +brush;
+      }
+      solve();
+    }
+    for (const c of maps) {
+      c.onpointerdown = (e) => {
+        c.setPointerCapture(e.pointerId);
+        draw(e);
+      };
+      c.onpointermove = (e) => {
+        if (e.buttons === 1 && c.hasPointerCapture(e.pointerId)) draw(e);
+      };
+    }
+    for (const b of document.querySelectorAll("[data-brush]"))
+      b.onclick = () => {
+        brush = b.dataset.brush;
+        for (const t of document.querySelectorAll("[data-brush]"))
+          t.setAttribute("aria-pressed", b === t);
+      };
+    $("reset").onclick = () => reset();
+    $("clear").onclick = () => reset(true);
+    step.oninput = () => {
+      stop();
+      paint();
+    };
+    $("play").onclick = () => {
+      if (timer) {
+        stop();
+        return;
+      }
+      if (step.value === step.max) step.value = 1;
+      $("play").textContent = "Pause";
+      timer = setInterval(() => {
+        step.value = +step.value + 3;
+        paint();
+        if (step.value === step.max) stop();
+      }, 32);
+    };
+    reset();
+  </script>
+</html>
